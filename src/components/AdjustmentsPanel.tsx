@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CopyCheck,
   Download,
   FlipHorizontal2,
   FlipVertical2,
@@ -25,6 +26,7 @@ export type InspectorSection = 'crop' | 'edit' | 'save' | 'adjust-only' | 'filte
 interface AdjustmentsPanelProps {
   section: InspectorSection;
   hasImage: boolean;
+  photoCount: number;
   imageMeta: ImageSourceMeta | null;
   adjustments: Adjustments;
   transform: TransformState;
@@ -43,6 +45,7 @@ interface AdjustmentsPanelProps {
   isEstimating: boolean;
   underTargetLimit: boolean;
   isExporting: boolean;
+  isBatchExporting: boolean;
   onAdjustmentLive: (key: keyof Adjustments, value: number) => void;
   onAdjustmentCommit: () => void;
   onResetAdjustments: () => void;
@@ -60,6 +63,9 @@ interface AdjustmentsPanelProps {
   onChangeTargetUnit: (unit: SizeUnit) => void;
   onAutoOptimize: () => void;
   onExport: () => void;
+  onApplyLookToAll?: () => void;
+  onApplyExportToAll?: () => void;
+  onExportAllZip?: () => void;
 }
 
 const SLIDER_ITEMS: {
@@ -81,6 +87,7 @@ const SLIDER_ITEMS: {
 export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
   section,
   hasImage,
+  photoCount,
   imageMeta,
   adjustments,
   transform,
@@ -99,6 +106,7 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
   isEstimating,
   underTargetLimit,
   isExporting,
+  isBatchExporting,
   onAdjustmentLive,
   onAdjustmentCommit,
   onResetAdjustments,
@@ -116,6 +124,9 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
   onChangeTargetUnit,
   onAutoOptimize,
   onExport,
+  onApplyLookToAll,
+  onApplyExportToAll,
+  onExportAllZip,
 }) => {
   const showTransform = section === 'crop' || section === 'edit';
   const showFilters = section === 'edit' || section === 'filters-only';
@@ -281,18 +292,31 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
       {/* Fine Adjustments */}
       {showAdjust && (
         <div className="p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-300">
               Light &amp; Color
             </span>
-            <button
-              type="button"
-              disabled={!hasImage}
-              onClick={onResetAdjustments}
-              className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-35 transition-colors"
-            >
-              Reset All
-            </button>
+            <div className="flex items-center gap-2.5">
+              {photoCount > 1 && onApplyLookToAll && (
+                <button
+                  type="button"
+                  disabled={!hasImage}
+                  onClick={onApplyLookToAll}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-300 hover:text-indigo-200 disabled:opacity-35 transition-colors"
+                >
+                  <CopyCheck className="h-3 w-3" aria-hidden="true" />
+                  <span>Apply to All</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!hasImage}
+                onClick={onResetAdjustments}
+                className="text-xs font-medium text-slate-400 hover:text-slate-200 disabled:opacity-35 transition-colors"
+              >
+                Reset
+              </button>
+            </div>
           </div>
 
           <div className="space-y-2.5">
@@ -513,19 +537,50 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={!hasImage || isExporting}
-            onClick={onExport}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-400 active:bg-indigo-600 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-            <span>
-              {isExporting
-                ? 'Saving Photo...'
-                : `Download ${exportFormat.toUpperCase()} (${outputWidth}×${outputHeight})`}
-            </span>
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={!hasImage || isExporting}
+              onClick={onExport}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-400 active:bg-indigo-600 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {isExporting
+                  ? 'Saving Photo...'
+                  : `Download ${exportFormat.toUpperCase()} (${outputWidth}×${outputHeight})`}
+              </span>
+            </button>
+
+            {photoCount > 1 && onExportAllZip && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  disabled={!hasImage || isBatchExporting}
+                  onClick={onExportAllZip}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {isBatchExporting
+                      ? 'Building ZIP...'
+                      : `Export All ${photoCount} Photos (.zip)`}
+                  </span>
+                </button>
+                {onApplyExportToAll && (
+                  <button
+                    type="button"
+                    disabled={!hasImage}
+                    onClick={onApplyExportToAll}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5 text-[11px] font-medium text-indigo-300 hover:border-indigo-500/40 hover:bg-indigo-500/10 transition-colors"
+                  >
+                    <CopyCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Apply Format &amp; Limit to All {photoCount}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

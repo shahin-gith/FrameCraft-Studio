@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Brush,
+  CopyCheck,
   Crop,
   Eraser,
   Pipette,
@@ -12,6 +13,7 @@ import { BgRemovalState, CanvasToolMode } from '../types/editor';
 
 interface RemoveBgPanelProps {
   hasImage: boolean;
+  photoCount: number;
   bgRemoval: BgRemovalState;
   toolMode: CanvasToolMode;
   onToggleRemoveBg: () => void;
@@ -22,10 +24,12 @@ interface RemoveBgPanelProps {
   onFeatherCommit: () => void;
   onChangeToolMode: (mode: CanvasToolMode) => void;
   onClearTouchUps: () => void;
+  onApplyBgToAll?: () => void;
 }
 
 export const RemoveBgPanel: React.FC<RemoveBgPanelProps> = ({
   hasImage,
+  photoCount,
   bgRemoval,
   toolMode,
   onToggleRemoveBg,
@@ -36,6 +40,7 @@ export const RemoveBgPanel: React.FC<RemoveBgPanelProps> = ({
   onFeatherCommit,
   onChangeToolMode,
   onClearTouchUps,
+  onApplyBgToAll,
 }) => {
   const hasTouchUps =
     bgRemoval.extraSeeds.length > 0 || bgRemoval.strokes.length > 0;
@@ -66,6 +71,18 @@ export const RemoveBgPanel: React.FC<RemoveBgPanelProps> = ({
               : 'Remove Background'}
           </span>
         </button>
+
+        {photoCount > 1 && onApplyBgToAll && (
+          <button
+            type="button"
+            disabled={!hasImage}
+            onClick={onApplyBgToAll}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-950/60 px-3 py-2 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/15 hover:border-indigo-500/40 disabled:opacity-40 transition-colors"
+          >
+            <CopyCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Apply BG Settings to All {photoCount} Photos</span>
+          </button>
+        )}
       </div>
 
       {/* Replacement Background Color Swatches */}

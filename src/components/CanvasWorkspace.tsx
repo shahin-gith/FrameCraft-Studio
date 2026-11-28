@@ -53,9 +53,10 @@ interface CanvasWorkspaceProps {
   onPickBgSeed: (pt: BgSeedPoint) => void;
   onCommitBrushStroke: (stroke: BgBrushStroke) => void;
   onExitTouchUpMode: () => void;
-  onFileDrop: (file: File) => void;
+  onFilesDrop: (files: File[]) => void;
   onBrowseClick: () => void;
   onLoadSample: (index: number) => void;
+  onLoadSampleBatch: () => void;
 }
 
 const HANDLES: { id: CropHandle; cursor: string; posClass: string }[] = [
@@ -117,9 +118,10 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   onPickBgSeed,
   onCommitBrushStroke,
   onExitTouchUpMode,
-  onFileDrop,
+  onFilesDrop,
   onBrowseClick,
   onLoadSample,
+  onLoadSampleBatch,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
@@ -362,9 +364,11 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      onFileDrop(file);
+    const files = Array.from(e.dataTransfer.files ?? []).filter((f) =>
+      f.type.startsWith('image/')
+    );
+    if (files.length > 0) {
+      onFilesDrop(files);
     }
   };
 
@@ -393,10 +397,10 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
             <ImageIcon className="h-6 w-6" aria-hidden="true" />
           </div>
           <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-100">
-            Drop a photo to start editing
+            Drop one or multiple photos to edit
           </h1>
           <p className="mt-1.5 text-xs sm:text-sm text-slate-400">
-            Crop, remove background, resize for Passport or social media — 100% private in your browser.
+            Edit each photo individually or apply presets, background removal, and filters to all photos together.
           </p>
 
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2.5">
@@ -406,18 +410,18 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-500 px-5 py-2.5 text-xs font-semibold text-white hover:bg-indigo-400 transition-colors"
             >
               <Upload className="h-4 w-4" aria-hidden="true" />
-              <span>Upload Photo</span>
+              <span>Upload Photos</span>
             </button>
             <button
               type="button"
-              onClick={() => onLoadSample(0)}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-4 py-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 hover:border-slate-600 transition-colors"
+              onClick={onLoadSampleBatch}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-xs font-medium text-indigo-200 hover:bg-indigo-500/25 transition-colors"
             >
-              <span>Try Sample Portrait</span>
+              <span>Try Batch (3 Photos)</span>
             </button>
           </div>
 
-          <div className="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-center gap-4 text-xs text-slate-400">
+          <div className="mt-5 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-4 text-xs text-slate-400">
             {SAMPLE_IMAGES.map((sample, idx) => (
               <button
                 key={sample.id}
@@ -435,7 +439,7 @@ export const CanvasWorkspace: React.FC<CanvasWorkspaceProps> = ({
           {isDragOver && (
             <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs border-2 border-dashed border-indigo-400 m-3 rounded-xl pointer-events-none">
               <p className="text-sm font-semibold text-indigo-200">
-                Drop image to replace current workspace
+                Drop photos to add them to your batch queue
               </p>
             </div>
           )}

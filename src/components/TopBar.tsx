@@ -14,6 +14,8 @@ import { formatBytes } from '../utils/editorMath';
 interface TopBarProps {
   hasImage: boolean;
   imageMeta: ImageSourceMeta | null;
+  photoCount: number;
+  activePhotoIndex: number;
   canUndo: boolean;
   canRedo: boolean;
   isComparing: boolean;
@@ -31,6 +33,8 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   hasImage,
   imageMeta,
+  photoCount,
+  activePhotoIndex,
   canUndo,
   canRedo,
   isComparing,
@@ -81,7 +85,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-indigo-500"
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>New Image</span>
+            <span>{hasImage ? 'Add Photos' : 'Upload Photos'}</span>
           </button>
 
           <button
@@ -122,7 +126,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           {hasImage && imageMeta && (
             <>
               <div className="mx-1 h-4 w-px bg-slate-800" aria-hidden="true" />
-              <div className="flex items-center gap-1.5 text-xs text-slate-400 font-mono tabular-nums whitespace-nowrap max-w-[260px] truncate">
+              <div className="flex items-center gap-1.5 text-xs text-slate-400 font-mono tabular-nums whitespace-nowrap max-w-[300px] truncate">
+                {photoCount > 1 && (
+                  <>
+                    <span className="text-indigo-300 font-semibold">
+                      {activePhotoIndex + 1}/{photoCount}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 <span className="truncate text-slate-300">{imageMeta.name}</span>
                 <span aria-hidden="true">·</span>
                 <span>

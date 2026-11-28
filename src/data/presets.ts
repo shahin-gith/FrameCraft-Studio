@@ -407,4 +407,10 @@ export const SAMPLE_IMAGES = [
     url: '/src/assets/images/sample_coastal_horizon_1795875259708.jpg',
     fileName: 'coastal-pavilion.jpg',
   },
+  {
+    id: 'studio-portrait',
+    label: 'Studio Loft',
+    url: '/src/assets/images/sample_studio_portrait_1795875259660.jpg',
+    fileName: 'studio-loft-portrait.jpg',
+  },
 ];

@@ -113,3 +113,27 @@ export type DesktopInspectorTab = 'removebg' | 'adjust' | 'save';
 export type MobileSheetTab = 'presets' | 'removebg' | 'crop' | 'adjust' | 'save' | null;
 
 export type CanvasToolMode = 'crop' | 'pick-bg' | 'erase-bg' | 'restore-fg';
+
+export interface ExportSettings {
+  format: ExportFormat;
+  quality: number;
+  targetSizeEnabled: boolean;
+  targetSizeValue: number;
+  targetSizeUnit: SizeUnit;
+}
+
+export type BatchApplyScope =
+  | 'preset'
+  | 'bg'
+  | 'adjustments'
+  | 'transform'
+  | 'export'
+  | 'all';
+
+export interface BatchPhotoItemState {
+  id: string;
+  meta: ImageSourceMeta;
+  editorState: EditorState;
+  exportSettings: ExportSettings;
+}
+
