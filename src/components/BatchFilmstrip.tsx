@@ -61,6 +61,11 @@ const APPLY_MENU_OPTIONS: {
     detail: 'Same rotation, straighten & mirror',
   },
   {
+    scope: 'card',
+    label: 'Photocard & Text Layers',
+    detail: 'Same template, headlines, badges & scrim',
+  },
+  {
     scope: 'export',
     label: 'Format & Size Limit',
     detail: 'Same JPG/PNG/WebP & max KB/MB',

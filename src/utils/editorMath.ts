@@ -5,6 +5,7 @@ import {
   FilterCategory,
   FilterId,
   Preset,
+  ScrimOverlay,
   SizeUnit,
   TransformState,
 } from '../types/editor';
@@ -16,6 +17,14 @@ export const DEFAULT_ADJUSTMENTS: Adjustments = {
   exposure: 0,
   sharpness: 0,
   blur: 0,
+  highlights: 0,
+  shadows: 0,
+  vibrance: 0,
+  temperature: 0,
+  tint: 0,
+  vignette: 0,
+  fade: 0,
+  grain: 0,
 };
 
 export const DEFAULT_TRANSFORM: TransformState = {
@@ -30,6 +39,12 @@ export const FULL_CROP: CropRect = {
   y: 0,
   width: 1,
   height: 1,
+};
+
+export const DEFAULT_SCRIM_OVERLAY: ScrimOverlay = {
+  type: 'none',
+  color: '#020617',
+  opacity: 0.72,
 };
 
 export function formatBytes(bytes: number): string {
@@ -78,7 +93,6 @@ export function computeCenteredCrop(
   }
 
   if (imageAspect > targetAspectRatio) {
-    // Image is wider than target: full height, reduced width
     const normWidth = Math.min(1, Math.max(0.05, targetAspectRatio / imageAspect));
     return {
       x: (1 - normWidth) / 2,
@@ -87,7 +101,6 @@ export function computeCenteredCrop(
       height: 1,
     };
   } else {
-    // Image is taller than target: full width, reduced height
     const normHeight = Math.min(1, Math.max(0.05, imageAspect / targetAspectRatio));
     return {
       x: 0,
@@ -147,8 +160,6 @@ export function updateCropByHandle(
   let h = bottom - top;
 
   if (lockedTargetAspect && lockedTargetAspect > 0 && imageAspect > 0) {
-    // Desired normalized ratio: (w * imageW) / (h * imageH) = lockedTargetAspect
-    // => w / h = lockedTargetAspect / imageAspect
     const normRatio = lockedTargetAspect / imageAspect;
 
     if (handle === 'n' || handle === 's') {
@@ -194,7 +205,6 @@ export function updateCropByHandle(
         else right = left + w;
       }
     } else {
-      // Corner handles
       const currentRatio = w / h;
       if (currentRatio > normRatio) {
         h = w / normRatio;
@@ -208,7 +218,6 @@ export function updateCropByHandle(
       if (handle.includes('n')) top = bottom - h;
       else bottom = top + h;
 
-      // Bound inside [0..1] while preserving exact ratio
       if (left < 0) {
         left = 0;
         w = right - left;
@@ -298,6 +307,82 @@ export function filterPresets(
   });
 }
 
+export function hasAdvancedPixelAdjustments(adj: Adjustments): boolean {
+  return (
+    Math.abs(adj.highlights) > 0.5 ||
+    Math.abs(adj.shadows) > 0.5 ||
+    Math.abs(adj.vibrance) > 0.5 ||
+    Math.abs(adj.temperature) > 0.5 ||
+    Math.abs(adj.tint) > 0.5 ||
+    adj.fade > 0.5 ||
+    adj.grain > 0.5 ||
+    adj.vignette > 0.5
+  );
+}
+
+/**
+ * Fast 1-click Auto Enhance analyzer: inspects RGBA sample bytes (e.g. from a tiny
+ * 128x128 preview canvas) and suggests balanced exposure, contrast, shadows,
+ * highlights, vibrance, and crispness in <2ms on low-config PCs.
+ */
+export function computeAutoEnhanceAdjustments(
+  rgba: Uint8ClampedArray,
+  current: Adjustments
+): Adjustments {
+  if (rgba.length < 4) return { ...current };
+
+  let sumLum = 0;
+  let sumSat = 0;
+  let darkCount = 0;
+  let brightCount = 0;
+  let minLum = 255;
+  let maxLum = 0;
+  const totalPixels = Math.floor(rgba.length / 4);
+
+  for (let i = 0; i < rgba.length; i += 4) {
+    const r = rgba[i];
+    const g = rgba[i + 1];
+    const b = rgba[i + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    sumLum += lum;
+    if (lum < minLum) minLum = lum;
+    if (lum > maxLum) maxLum = lum;
+    if (lum < 55) darkCount++;
+    if (lum > 215) brightCount++;
+
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    sumSat += maxC > 0 ? (maxC - minC) / maxC : 0;
+  }
+
+  const avgLum = sumLum / Math.max(1, totalPixels);
+  const avgSat = sumSat / Math.max(1, totalPixels);
+  const spread = maxLum - minLum;
+
+  // Lift exposure gently if dark, tame if over-bright
+  const exposure = clamp(Math.round((132 - avgLum) * 0.28), -22, 26);
+  // Boost contrast when dynamic range is flat
+  const contrast = clamp(Math.round(spread < 170 ? 20 : 12), 4, 24);
+  // Recover shadows if dark pixels dominate
+  const darkRatio = darkCount / Math.max(1, totalPixels);
+  const shadows = darkRatio > 0.22 ? clamp(Math.round(darkRatio * 48), 8, 28) : 6;
+  // Pull highlights slightly if bright clipping exists
+  const brightRatio = brightCount / Math.max(1, totalPixels);
+  const highlights = brightRatio > 0.18 ? -16 : -6;
+  // Boost vibrance slightly when muted
+  const vibrance = avgSat < 0.35 ? 20 : 10;
+
+  return {
+    ...current,
+    exposure,
+    contrast,
+    shadows,
+    highlights,
+    vibrance,
+    sharpness: Math.max(current.sharpness, 16),
+  };
+}
+
 export function buildCssFilterString(
   adjustments: Adjustments,
   filterId: FilterId
@@ -344,6 +429,24 @@ export function buildCssFilterString(
       break;
     case 'vintage':
       parts.push('sepia(0.45) contrast(0.92) brightness(1.04) saturate(0.84)');
+      break;
+    case 'cinematic':
+      parts.push('contrast(1.24) saturate(0.92) sepia(0.14) brightness(0.96)');
+      break;
+    case 'golden-hour':
+      parts.push('sepia(0.32) saturate(1.38) brightness(1.08) contrast(1.04)');
+      break;
+    case 'teal-orange':
+      parts.push('contrast(1.22) saturate(1.28) hue-rotate(-8deg)');
+      break;
+    case 'crisp-studio':
+      parts.push('contrast(1.18) brightness(1.05) saturate(1.08)');
+      break;
+    case 'matte-fade':
+      parts.push('contrast(0.86) brightness(1.06) saturate(0.9)');
+      break;
+    case 'noir':
+      parts.push('grayscale(1) contrast(1.48) brightness(0.92)');
       break;
     case 'none':
     default:

@@ -1,8 +1,8 @@
 import React from 'react';
 import {
-  Crop,
   Download,
   Eraser,
+  Layers,
   LayoutGrid,
   SlidersHorizontal,
   X,
@@ -19,10 +19,10 @@ const TABS: {
   label: string;
   Icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'presets', label: 'Presets', Icon: LayoutGrid },
+  { id: 'presets', label: 'Templates', Icon: LayoutGrid },
+  { id: 'card', label: 'Card', Icon: Layers },
   { id: 'removebg', label: 'Remove BG', Icon: Eraser },
-  { id: 'crop', label: 'Crop', Icon: Crop },
-  { id: 'adjust', label: 'Adjust', Icon: SlidersHorizontal },
+  { id: 'adjust', label: 'Pro Edit', Icon: SlidersHorizontal },
   { id: 'save', label: 'Save', Icon: Download },
 ];
 
@@ -86,7 +86,7 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
       <div
         role="dialog"
         aria-label={title}
-        className="pointer-events-auto flex flex-col max-h-[56dvh] rounded-t-2xl border-t border-slate-700/80 bg-slate-900/98 backdrop-blur-md shadow-2xl"
+        className="pointer-events-auto flex flex-col max-h-[58dvh] rounded-t-2xl border-t border-slate-700/80 bg-slate-900/98 backdrop-blur-md shadow-2xl"
       >
         <div className="shrink-0 flex items-center justify-between px-4 pt-2 pb-2 border-b border-slate-800/80">
           <div className="w-9" aria-hidden="true" />

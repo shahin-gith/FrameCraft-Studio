@@ -3,6 +3,7 @@ import {
   BatchPhotoItemState,
   EditorState,
   ExportSettings,
+  PhotocardLayer,
   Preset,
 } from '../types/editor';
 import { DEFAULT_BG_REMOVAL } from './backgroundRemoval';
@@ -10,6 +11,7 @@ import {
   computeCenteredCrop,
   computeRotatedBoundingBox,
   DEFAULT_ADJUSTMENTS,
+  DEFAULT_SCRIM_OVERLAY,
   DEFAULT_TRANSFORM,
   FULL_CROP,
 } from './editorMath';
@@ -22,6 +24,10 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   targetSizeUnit: 'MB',
 };
 
+export function cloneLayers(layers: PhotocardLayer[]): PhotocardLayer[] {
+  return layers.map((layer) => ({ ...layer }));
+}
+
 export function createInitialEditorState(
   naturalWidth = 1280,
   naturalHeight = 720
@@ -33,6 +39,7 @@ export function createInitialEditorState(
     crop: { ...FULL_CROP },
     cropAspectLocked: false,
     activePresetId: null,
+    activeTemplateId: null,
     outputWidth: naturalWidth,
     outputHeight: naturalHeight,
     bgRemoval: {
@@ -40,6 +47,8 @@ export function createInitialEditorState(
       extraSeeds: [],
       strokes: [],
     },
+    layers: [],
+    scrimOverlay: { ...DEFAULT_SCRIM_OVERLAY },
   };
 }
 
@@ -51,6 +60,7 @@ export function cloneEditorState(state: EditorState): EditorState {
     crop: { ...state.crop },
     cropAspectLocked: state.cropAspectLocked,
     activePresetId: state.activePresetId,
+    activeTemplateId: state.activeTemplateId,
     outputWidth: state.outputWidth,
     outputHeight: state.outputHeight,
     bgRemoval: {
@@ -61,6 +71,8 @@ export function cloneEditorState(state: EditorState): EditorState {
         points: st.points.map((p) => ({ ...p })),
       })),
     },
+    layers: cloneLayers(state.layers),
+    scrimOverlay: { ...state.scrimOverlay },
   };
 }
 
@@ -133,12 +145,8 @@ export function mapBatchPhotos<T extends BatchPhotoItemState>(
 }
 
 /**
- * Copies a chosen subset of edits (`preset`, `bg`, `adjustments`, `transform`, `export`, or `all`)
+ * Copies a chosen subset of edits (`preset`, `bg`, `adjustments`, `transform`, `card`, `export`, or `all`)
  * from `sourcePhotoId` to all other photos in the queue.
- * - When applying `preset` or `all`, each target photo receives an aspect-matched centered crop
- *   for its own image dimensions (unless `source` is unlocked full-crop).
- * - When applying `bg` or `all`, global removal settings (enabled, bgColor, tolerance, feather)
- *   are copied while keeping each target photo's existing manual click seeds/brush strokes clean.
  */
 export function applyBatchScopeToPhotos<T extends BatchPhotoItemState>(
   photos: T[],
@@ -189,6 +197,12 @@ export function applyBatchScopeToPhotos<T extends BatchPhotoItemState>(
     if (scope === 'adjustments' || scope === 'all') {
       nextEd.adjustments = { ...srcEd.adjustments };
       nextEd.filter = srcEd.filter;
+    }
+
+    if (scope === 'card' || scope === 'all') {
+      nextEd.activeTemplateId = srcEd.activeTemplateId;
+      nextEd.layers = cloneLayers(srcEd.layers);
+      nextEd.scrimOverlay = { ...srcEd.scrimOverlay };
     }
 
     if (scope === 'export' || scope === 'all' || scope === 'preset') {

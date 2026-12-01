@@ -2,13 +2,37 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const gscCode = (env.VITE_GOOGLE_SITE_VERIFICATION || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '');
+
   return {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inject-google-search-console-tag',
+        transformIndexHtml(html) {
+          if (!gscCode) return html;
+          return {
+            html,
+            tags: [
+              {
+                tag: 'meta',
+                attrs: {
+                  name: 'google-site-verification',
+                  content: gscCode,
+                },
+                injectTo: 'head-prepend',
+              },
+            ],
+          };
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

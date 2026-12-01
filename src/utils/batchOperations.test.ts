@@ -118,3 +118,48 @@ test('removePhotoFromBatch selects adjacent fallback photo cleanly', () => {
   assert.equal(r3.nextPhotos.length, 0);
   assert.equal(r3.nextActiveId, null);
 });
+
+test('applyBatchScopeToPhotos copies photocard template, layers, and scrim with deep clone when scope is card', () => {
+  const p1 = makePhoto('p1', 'one.jpg', 1200, 1200);
+  const p2 = makePhoto('p2', 'two.jpg', 1200, 1200);
+
+  p1.editorState.activeTemplateId = 'tpl-breaking-1';
+  p1.editorState.scrimOverlay = { type: 'bottom', color: '#020617', opacity: 0.8 };
+  p1.editorState.layers = [
+    {
+      id: 'layer-1',
+      type: 'text',
+      name: 'Headline',
+      x: 0.1,
+      y: 0.7,
+      width: 0.8,
+      height: 0.15,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      text: 'BIG NEWS TODAY',
+      fontFamily: 'Oswald',
+      fontSizeRatio: 0.06,
+      fontWeight: 800,
+      color: '#FFFFFF',
+      align: 'left',
+      bgColor: null,
+      bgPadding: 12,
+      bgRadius: 8,
+      strokeColor: null,
+      strokeWidth: 0,
+      shadow: true,
+      lineHeight: 1.15,
+    },
+  ];
+
+  const updated = applyBatchScopeToPhotos([p1, p2], 'p1', 'card');
+  assert.equal(updated[1].editorState.activeTemplateId, 'tpl-breaking-1');
+  assert.equal(updated[1].editorState.scrimOverlay.opacity, 0.8);
+  assert.equal(updated[1].editorState.layers.length, 1);
+  assert.notEqual(updated[1].editorState.layers[0], p1.editorState.layers[0]);
+  if (updated[1].editorState.layers[0].type === 'text') {
+    assert.equal(updated[1].editorState.layers[0].text, 'BIG NEWS TODAY');
+  }
+});

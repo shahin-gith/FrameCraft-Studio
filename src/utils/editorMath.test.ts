@@ -6,12 +6,14 @@ import {
   buildExportFilename,
   computeAspectLockedHeight,
   computeAspectLockedWidth,
+  computeAutoEnhanceAdjustments,
   computeCenteredCrop,
   computeRotatedBoundingBox,
   computeSafeZoneBox,
   DEFAULT_ADJUSTMENTS,
   filterPresets,
   formatBytes,
+  hasAdvancedPixelAdjustments,
   parseMaxSizeToBytes,
   updateCropByHandle,
 } from './editorMath';
@@ -109,7 +111,7 @@ test('filterPresets covers all 24 presets including Passport sizes and filters b
   assert.equal(passport[0].maxSizeUnit, 'KB');
 });
 
-test('buildCssFilterString combines adjustments and quick filter', () => {
+test('buildCssFilterString combines adjustments and quick filter including pro filters', () => {
   assert.equal(buildCssFilterString(DEFAULT_ADJUSTMENTS, 'none'), 'none');
   const adjusted = buildCssFilterString(
     { ...DEFAULT_ADJUSTMENTS, brightness: 20, blur: 4 },
@@ -118,6 +120,38 @@ test('buildCssFilterString combines adjustments and quick filter', () => {
   assert.ok(adjusted.includes('brightness(1.200)'));
   assert.ok(adjusted.includes('blur(4.0px)'));
   assert.ok(adjusted.includes('grayscale(1)'));
+
+  const cinematic = buildCssFilterString(DEFAULT_ADJUSTMENTS, 'cinematic');
+  assert.ok(cinematic.includes('contrast(1.24)'));
+  assert.ok(cinematic.includes('sepia(0.14)'));
+});
+
+test('hasAdvancedPixelAdjustments detects non-zero pro tone/effect sliders', () => {
+  assert.equal(hasAdvancedPixelAdjustments(DEFAULT_ADJUSTMENTS), false);
+  assert.equal(
+    hasAdvancedPixelAdjustments({ ...DEFAULT_ADJUSTMENTS, vibrance: 24 }),
+    true
+  );
+  assert.equal(
+    hasAdvancedPixelAdjustments({ ...DEFAULT_ADJUSTMENTS, vignette: 30 }),
+    true
+  );
+});
+
+test('computeAutoEnhanceAdjustments lifts exposure and shadows for underexposed muted sample', () => {
+  // 4 dark muted pixels (RGB ~30, 32, 34)
+  const darkPixels = new Uint8ClampedArray([
+    30, 32, 34, 255,
+    36, 38, 40, 255,
+    40, 42, 44, 255,
+    25, 28, 30, 255,
+  ]);
+  const enhanced = computeAutoEnhanceAdjustments(darkPixels, DEFAULT_ADJUSTMENTS);
+  assert.ok(enhanced.exposure > 0);
+  assert.ok(enhanced.shadows > 0);
+  assert.ok(enhanced.contrast > 0);
+  assert.ok(enhanced.vibrance >= 10);
+  assert.ok(enhanced.sharpness >= 16);
 });
 
 test('aspect locked width and height calculations preserve ratio', () => {

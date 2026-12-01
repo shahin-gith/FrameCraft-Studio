@@ -3,19 +3,23 @@ import {
   Download,
   Eraser,
   FileArchive,
+  Layers,
   SlidersHorizontal,
 } from 'lucide-react';
 import { AdjustmentsPanel } from './components/AdjustmentsPanel';
 import { BatchFilmstrip, FilmstripItem } from './components/BatchFilmstrip';
 import { CanvasWorkspace } from './components/CanvasWorkspace';
+import { CardStudioPanel } from './components/CardStudioPanel';
 import {
   MobileBottomNav,
   MobileBottomSheet,
 } from './components/MobileNavAndSheet';
 import { PresetSidebar } from './components/PresetSidebar';
 import { RemoveBgPanel } from './components/RemoveBgPanel';
+import { SeoToolsModal } from './components/SeoToolsModal';
 import { TopBar } from './components/TopBar';
 import { PRESETS, SAMPLE_IMAGES } from './data/presets';
+import { TEMPLATES } from './data/templates';
 import {
   Adjustments,
   BatchApplyScope,
@@ -23,6 +27,7 @@ import {
   BgBrushStroke,
   BgSeedPoint,
   CanvasToolMode,
+  CardElementDropPayload,
   CropRect,
   DesktopInspectorTab,
   EditorState,
@@ -31,7 +36,10 @@ import {
   FilterId,
   ImageSourceMeta,
   MobileSheetTab,
+  PhotocardLayer,
+  PhotocardTemplate,
   Preset,
+  ScrimOverlay,
   SizeUnit,
 } from './types/editor';
 import {
@@ -45,10 +53,12 @@ import {
 } from './utils/batchOperations';
 import {
   compressCanvasToTarget,
+  generateGradientBackdropDataUrl,
   renderExportCanvas,
 } from './utils/canvasProcessor';
 import {
   buildExportFilename,
+  computeAutoEnhanceAdjustments,
   computeCenteredCrop,
   computeRotatedBoundingBox,
   DEFAULT_ADJUSTMENTS,
@@ -56,6 +66,11 @@ import {
   FULL_CROP,
   parseMaxSizeToBytes,
 } from './utils/editorMath';
+import {
+  createOverlayImageLayer,
+  createQuickElementLayer,
+  materializeTemplate,
+} from './utils/templateCatalog';
 import { buildZipBlob } from './utils/zipBuilder';
 
 interface PhotoSnapshot {
@@ -93,7 +108,8 @@ function loadImageElement(
   name: string,
   byteSize: number,
   mimeType: string,
-  revokeAfter?: boolean
+  revokeAfter?: boolean,
+  isBlankCard?: boolean
 ): Promise<PhotoQueueItem> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -112,6 +128,7 @@ function loadImageElement(
           naturalHeight: natH,
           originalBytes: byteSize,
           mimeType,
+          isBlankCard,
         },
         editorState: createInitialEditorState(natW, natH),
         exportSettings: { ...DEFAULT_EXPORT_SETTINGS },
@@ -132,19 +149,29 @@ const SCOPE_LABELS: Record<BatchApplyScope, string> = {
   bg: 'Background Removal',
   adjustments: 'Filters & Light',
   transform: 'Rotate & Flip',
+  card: 'Photocard & Text Layers',
   export: 'Format & Size Limit',
   all: 'All Settings',
 };
 
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const overlayImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const [overlayCacheVersion, setOverlayCacheVersion] = useState(0);
 
   const [photos, setPhotos] = useState<PhotoQueueItem[]>([]);
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
   const [applyToAll, setApplyToAll] = useState<boolean>(false);
 
-  const [desktopTab, setDesktopTab] = useState<DesktopInspectorTab>('removebg');
+  const [desktopTab, setDesktopTab] = useState<DesktopInspectorTab>('card');
   const [toolMode, setToolMode] = useState<CanvasToolMode>('crop');
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
+  const [lowPcMode, setLowPcMode] = useState<boolean>(() => {
+    if (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) {
+      return navigator.hardwareConcurrency <= 4;
+    }
+    return true;
+  });
 
   const [estimatedBytes, setEstimatedBytes] = useState<number | null>(null);
   const [isEstimating, setIsEstimating] = useState<boolean>(false);
@@ -154,6 +181,16 @@ export default function App() {
   const [isComparing, setIsComparing] = useState<boolean>(false);
   const [mobileTab, setMobileTab] = useState<MobileSheetTab>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [seoModalOpen, setSeoModalOpen] = useState<boolean>(false);
+
+  // Sync canonical and OpenGraph URL dynamically to current origin + pathname
+  useEffect(() => {
+    const liveUrl = `${window.location.origin}${window.location.pathname}`;
+    const canonical = document.querySelector('link[rel="canonical"]');
+    if (canonical) canonical.setAttribute('href', liveUrl);
+    const ogUrl = document.querySelector('meta[property="og:url"]');
+    if (ogUrl) ogUrl.setAttribute('content', liveUrl);
+  }, []);
 
   const showNotice = useCallback((msg: string) => {
     setExportNotice(msg);
@@ -176,6 +213,19 @@ export default function App() {
   const imageMeta: ImageSourceMeta | null = activePhoto?.meta ?? null;
   const editorState = activePhoto?.editorState ?? FALLBACK_EDITOR_STATE;
   const exportSettings = activePhoto?.exportSettings ?? DEFAULT_EXPORT_SETTINGS;
+
+  // Preload overlay images whenever any photo has image layers
+  useEffect(() => {
+    const cache = overlayImageCacheRef.current;
+    for (const layer of editorState.layers) {
+      if (layer.type === 'image' && !cache.has(layer.dataUrl)) {
+        const img = new Image();
+        img.onload = () => setOverlayCacheVersion((v) => v + 1);
+        img.src = layer.dataUrl;
+        cache.set(layer.dataUrl, img);
+      }
+    }
+  }, [editorState.layers]);
 
   const activePreset = useMemo<Preset | null>(
     () => PRESETS.find((p) => p.id === editorState.activePresetId) ?? null,
@@ -218,7 +268,7 @@ export default function App() {
     [activePhotoId, applyToAll]
   );
 
-  // Continuous slider/crop drag helpers
+  // Continuous slider/crop/layer drag helpers
   const dragOriginsRef = useRef<Map<string, PhotoSnapshot> | null>(null);
 
   const beginContinuousEdit = useCallback(
@@ -328,7 +378,7 @@ export default function App() {
     if (loaded.length === 0) return;
     setPhotos((prev) => [...prev, ...loaded]);
     setActivePhotoId(loaded[0].id);
-    setToolMode('crop');
+    setToolMode(loaded[0].editorState.layers.length > 0 ? 'layers' : 'crop');
   }, []);
 
   const handleFilesLoad = useCallback(
@@ -347,9 +397,40 @@ export default function App() {
           );
         })
       );
+
+      // If user currently has a blank template card open and drops 1 photo, replace its backdrop seamlessly while keeping its card layers!
+      if (activePhoto?.meta.isBlankCard && loaded.length === 1) {
+        const replacement = loaded[0];
+        setPhotos((prev) =>
+          prev.map((p) => {
+            if (p.id !== activePhoto.id) return p;
+            const ed = cloneEditorState(p.editorState);
+            const rot = computeRotatedBoundingBox(
+              replacement.meta.naturalWidth,
+              replacement.meta.naturalHeight,
+              ed.transform.rotate90
+            );
+            ed.crop = computeCenteredCrop(
+              rot.width,
+              rot.height,
+              ed.outputWidth / Math.max(1, ed.outputHeight)
+            );
+            return {
+              ...p,
+              imageElement: replacement.imageElement,
+              thumbUrl: replacement.thumbUrl,
+              meta: { ...replacement.meta, isBlankCard: false },
+              editorState: ed,
+            };
+          })
+        );
+        showNotice(`Placed ${replacement.meta.name} inside your Photocard`);
+        return;
+      }
+
       appendLoadedPhotos(loaded);
     },
-    [appendLoadedPhotos]
+    [activePhoto, appendLoadedPhotos, showNotice]
   );
 
   const loadSampleItem = useCallback(async (index: number): Promise<PhotoQueueItem> => {
@@ -379,9 +460,36 @@ export default function App() {
   const handleLoadSample = useCallback(
     async (index = 0) => {
       const item = await loadSampleItem(index);
+      if (activePhoto?.meta.isBlankCard) {
+        setPhotos((prev) =>
+          prev.map((p) => {
+            if (p.id !== activePhoto.id) return p;
+            const ed = cloneEditorState(p.editorState);
+            const rot = computeRotatedBoundingBox(
+              item.meta.naturalWidth,
+              item.meta.naturalHeight,
+              ed.transform.rotate90
+            );
+            ed.crop = computeCenteredCrop(
+              rot.width,
+              rot.height,
+              ed.outputWidth / Math.max(1, ed.outputHeight)
+            );
+            return {
+              ...p,
+              imageElement: item.imageElement,
+              thumbUrl: item.thumbUrl,
+              meta: { ...item.meta, isBlankCard: false },
+              editorState: ed,
+            };
+          })
+        );
+        showNotice(`Placed ${item.meta.name} inside your Photocard`);
+        return;
+      }
       appendLoadedPhotos([item]);
     },
-    [loadSampleItem, appendLoadedPhotos]
+    [activePhoto, loadSampleItem, appendLoadedPhotos, showNotice]
   );
 
   const handleLoadSampleBatch = useCallback(async () => {
@@ -391,6 +499,64 @@ export default function App() {
     appendLoadedPhotos(items);
     showNotice(`Loaded ${items.length} sample photos`);
   }, [loadSampleItem, appendLoadedPhotos, showNotice]);
+
+  const handleCreateBlankPhotocard = useCallback(
+    async (
+      width = 1080,
+      height = 1080,
+      colorA = '#1E1B4B',
+      colorB = '#0F172A',
+      template?: PhotocardTemplate
+    ) => {
+      const dataUrl = generateGradientBackdropDataUrl(width, height, colorA, colorB);
+      const item = await loadImageElement(
+        dataUrl,
+        template ? `${template.name}.png` : 'blank-photocard.png',
+        48 * 1024,
+        'image/png',
+        false,
+        true
+      );
+      if (template) {
+        const preset = PRESETS.find((pr) => pr.id === template.presetId);
+        const { layers, scrimOverlay } = materializeTemplate(template);
+        item.editorState = {
+          ...item.editorState,
+          activePresetId: preset?.id ?? null,
+          activeTemplateId: template.id,
+          outputWidth: template.width,
+          outputHeight: template.height,
+          cropAspectLocked: true,
+          crop: { ...FULL_CROP },
+          layers,
+          scrimOverlay,
+        };
+        if (preset) {
+          item.exportSettings = {
+            ...item.exportSettings,
+            format: preset.recommendedFormat,
+            targetSizeEnabled: true,
+            targetSizeValue: preset.maxSizeValue,
+            targetSizeUnit: preset.maxSizeUnit,
+          };
+        }
+        setSelectedLayerId(layers[0]?.id ?? null);
+        setToolMode('layers');
+        setDesktopTab('card');
+      } else {
+        setToolMode('layers');
+        setDesktopTab('card');
+      }
+      setPhotos((prev) => [...prev, item]);
+      setActivePhotoId(item.id);
+      showNotice(
+        template
+          ? `Started "${template.name}" (${template.width}×${template.height})`
+          : 'Blank photocard ready — drag text & badges onto canvas'
+      );
+    },
+    [showNotice]
+  );
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -422,6 +588,19 @@ export default function App() {
       } else if (e.code === 'Space' && imageElement) {
         e.preventDefault();
         setIsComparing(true);
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        toolMode === 'layers' &&
+        selectedLayerId
+      ) {
+        e.preventDefault();
+        commitPhotoUpdate((photo) => ({
+          editorState: {
+            ...photo.editorState,
+            layers: photo.editorState.layers.filter((l) => l.id !== selectedLayerId),
+          },
+        }));
+        setSelectedLayerId(null);
       }
     };
 
@@ -437,12 +616,17 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handleUndo, handleRedo, imageElement]);
+  }, [handleUndo, handleRedo, imageElement, toolMode, selectedLayerId, commitPhotoUpdate]);
 
-  const handleSelectPhoto = useCallback((id: string) => {
-    setActivePhotoId(id);
-    setToolMode('crop');
-  }, []);
+  const handleSelectPhoto = useCallback(
+    (id: string) => {
+      setActivePhotoId(id);
+      const target = photos.find((p) => p.id === id);
+      setToolMode((target?.editorState.layers.length ?? 0) > 0 ? 'layers' : 'crop');
+      setSelectedLayerId(null);
+    },
+    [photos]
+  );
 
   const handleRemovePhoto = useCallback(
     (id: string) => {
@@ -515,6 +699,237 @@ export default function App() {
     [commitPhotoUpdate]
   );
 
+  const handleSelectTemplate = useCallback(
+    async (template: PhotocardTemplate) => {
+      if (!activePhoto) {
+        await handleCreateBlankPhotocard(
+          template.width,
+          template.height,
+          template.palette.primary,
+          template.palette.secondary,
+          template
+        );
+        return;
+      }
+
+      const preset = PRESETS.find((pr) => pr.id === template.presetId);
+      const { layers, scrimOverlay } = materializeTemplate(template);
+
+      let nextBlankImage: PhotoQueueItem | null = null;
+      if (activePhoto.meta.isBlankCard) {
+        const dataUrl = generateGradientBackdropDataUrl(
+          template.width,
+          template.height,
+          template.palette.primary,
+          template.palette.secondary
+        );
+        nextBlankImage = await loadImageElement(
+          dataUrl,
+          `${template.name}.png`,
+          48 * 1024,
+          'image/png',
+          false,
+          true
+        );
+      }
+
+      commitPhotoUpdate((photo) => {
+        const natW = nextBlankImage?.meta.naturalWidth ?? photo.meta.naturalWidth;
+        const natH = nextBlankImage?.meta.naturalHeight ?? photo.meta.naturalHeight;
+        const rot = computeRotatedBoundingBox(
+          natW,
+          natH,
+          photo.editorState.transform.rotate90
+        );
+        const nextCrop = computeCenteredCrop(
+          rot.width,
+          rot.height,
+          template.width / Math.max(1, template.height)
+        );
+        const nextEd: EditorState = {
+          ...photo.editorState,
+          activePresetId: preset?.id ?? null,
+          activeTemplateId: template.id,
+          outputWidth: template.width,
+          outputHeight: template.height,
+          crop: nextCrop,
+          cropAspectLocked: true,
+          layers,
+          scrimOverlay,
+        };
+        const nextExp: ExportSettings = preset
+          ? {
+              ...photo.exportSettings,
+              format: preset.recommendedFormat,
+              targetSizeEnabled: true,
+              targetSizeValue: preset.maxSizeValue,
+              targetSizeUnit: preset.maxSizeUnit,
+            }
+          : photo.exportSettings;
+        return {
+          ...(nextBlankImage
+            ? {
+                imageElement: nextBlankImage.imageElement,
+                thumbUrl: nextBlankImage.thumbUrl,
+                meta: nextBlankImage.meta,
+              }
+            : {}),
+          editorState: nextEd,
+          exportSettings: nextExp,
+        };
+      });
+      setSelectedLayerId(layers[0]?.id ?? null);
+      setToolMode('layers');
+      setDesktopTab('card');
+      showNotice(`Applied "${template.name}" template`);
+    },
+    [activePhoto, commitPhotoUpdate, handleCreateBlankPhotocard, showNotice]
+  );
+
+  const handleAddQuickElement = useCallback(
+    (
+      payload: Exclude<CardElementDropPayload, { kind: 'template' }>,
+      dropX = 0.5,
+      dropY = 0.5
+    ) => {
+      if (!activePhoto) return;
+      const newLayer = createQuickElementLayer(payload, dropX, dropY);
+      commitPhotoUpdate((photo) => ({
+        editorState: {
+          ...photo.editorState,
+          layers: [...photo.editorState.layers, newLayer],
+        },
+      }));
+      setSelectedLayerId(newLayer.id);
+      setToolMode('layers');
+    },
+    [activePhoto, commitPhotoUpdate]
+  );
+
+  const handleAddOverlayImageFile = useCallback(
+    (file: File, dropX = 0.5, dropY = 0.5) => {
+      if (!activePhoto || !file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!dataUrl) return;
+        const img = new Image();
+        img.onload = () => {
+          const aspect = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+          const layer = createOverlayImageLayer(
+            file.name,
+            dataUrl,
+            aspect,
+            dropX,
+            dropY
+          );
+          overlayImageCacheRef.current.set(dataUrl, img);
+          setOverlayCacheVersion((v) => v + 1);
+          commitPhotoUpdate((photo) => ({
+            editorState: {
+              ...photo.editorState,
+              layers: [...photo.editorState.layers, layer],
+            },
+          }));
+          setSelectedLayerId(layer.id);
+          setToolMode('layers');
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    },
+    [activePhoto, commitPhotoUpdate]
+  );
+
+  const handleDropCardElement = useCallback(
+    (payload: CardElementDropPayload, normX: number, normY: number) => {
+      if (payload.kind === 'template') {
+        const tpl = TEMPLATES.find((t) => t.id === payload.templateId);
+        if (tpl) handleSelectTemplate(tpl);
+        return;
+      }
+      handleAddQuickElement(payload, normX, normY);
+    },
+    [handleSelectTemplate, handleAddQuickElement]
+  );
+
+  const handleUpdateLayer = useCallback(
+    (id: string, patch: Partial<PhotocardLayer>) => {
+      commitPhotoUpdate((photo) => ({
+        editorState: {
+          ...photo.editorState,
+          layers: photo.editorState.layers.map((l) =>
+            l.id === id ? ({ ...l, ...patch } as PhotocardLayer) : l
+          ),
+        },
+      }));
+    },
+    [commitPhotoUpdate]
+  );
+
+  const handleLiveUpdateLayer = useCallback(
+    (id: string, patch: Partial<PhotocardLayer>) => {
+      livePhotoUpdate((photo) => ({
+        ...photo.editorState,
+        layers: photo.editorState.layers.map((l) =>
+          l.id === id ? ({ ...l, ...patch } as PhotocardLayer) : l
+        ),
+      }));
+    },
+    [livePhotoUpdate]
+  );
+
+  const handleDeleteLayer = useCallback(
+    (id: string) => {
+      commitPhotoUpdate((photo) => ({
+        editorState: {
+          ...photo.editorState,
+          layers: photo.editorState.layers.filter((l) => l.id !== id),
+        },
+      }));
+      setSelectedLayerId((curr) => (curr === id ? null : curr));
+    },
+    [commitPhotoUpdate]
+  );
+
+  const handleDuplicateLayer = useCallback(
+    (id: string) => {
+      const target = editorState.layers.find((l) => l.id === id);
+      if (!target) return;
+      const copy: PhotocardLayer = {
+        ...target,
+        id: `${target.type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: `${target.name} Copy`,
+        x: Math.min(0.85, target.x + 0.03),
+        y: Math.min(0.85, target.y + 0.03),
+      };
+      commitPhotoUpdate((photo) => ({
+        editorState: {
+          ...photo.editorState,
+          layers: [...photo.editorState.layers, copy],
+        },
+      }));
+      setSelectedLayerId(copy.id);
+    },
+    [editorState.layers, commitPhotoUpdate]
+  );
+
+  const handleMoveLayerOrder = useCallback(
+    (id: string, direction: 'up' | 'down') => {
+      commitPhotoUpdate((photo) => {
+        const list = [...photo.editorState.layers];
+        const idx = list.findIndex((l) => l.id === id);
+        if (idx === -1) return {};
+        const swapIdx = direction === 'up' ? idx + 1 : idx - 1;
+        if (swapIdx < 0 || swapIdx >= list.length) return {};
+        const [item] = list.splice(idx, 1);
+        list.splice(swapIdx, 0, item);
+        return { editorState: { ...photo.editorState, layers: list } };
+      });
+    },
+    [commitPhotoUpdate]
+  );
+
   const handleApplyCustomSize = useCallback(
     (width: number, height: number) => {
       commitPhotoUpdate((photo) => ({
@@ -530,6 +945,24 @@ export default function App() {
     },
     [commitPhotoUpdate]
   );
+
+  const handleAutoEnhance = useCallback(() => {
+    if (!activePhoto) return;
+    const sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = 128;
+    sampleCanvas.height = 128;
+    const ctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.drawImage(activePhoto.imageElement, 0, 0, 128, 128);
+    const data = ctx.getImageData(0, 0, 128, 128).data;
+    commitPhotoUpdate((photo) => ({
+      editorState: {
+        ...photo.editorState,
+        adjustments: computeAutoEnhanceAdjustments(data, photo.editorState.adjustments),
+      },
+    }));
+    showNotice('Applied smart Auto Enhance');
+  }, [activePhoto, commitPhotoUpdate, showNotice]);
 
   const handleToggleRemoveBg = useCallback(() => {
     commitPhotoUpdate((photo) => {
@@ -633,7 +1066,10 @@ export default function App() {
           ed.crop,
           ed.outputWidth,
           ed.outputHeight,
-          ed.bgRemoval
+          ed.bgRemoval,
+          ed.layers,
+          ed.scrimOverlay,
+          overlayImageCacheRef.current
         );
         const result = await compressCanvasToTarget(
           exportCanvas,
@@ -675,9 +1111,12 @@ export default function App() {
       setEstimatedBytes(null);
       return;
     }
-    const timer = window.setTimeout(() => {
-      void runCompressionPass(activePhoto.exportSettings.targetSizeEnabled);
-    }, 280);
+    const timer = window.setTimeout(
+      () => {
+        void runCompressionPass(activePhoto.exportSettings.targetSizeEnabled);
+      },
+      lowPcMode ? 480 : 280
+    );
     return () => window.clearTimeout(timer);
   }, [
     activePhoto?.id,
@@ -687,6 +1126,7 @@ export default function App() {
     activePhoto?.exportSettings.targetSizeEnabled,
     activePhoto?.exportSettings.targetSizeValue,
     activePhoto?.exportSettings.targetSizeUnit,
+    lowPcMode,
     runCompressionPass,
   ]);
 
@@ -706,7 +1146,10 @@ export default function App() {
         ed.crop,
         ed.outputWidth,
         ed.outputHeight,
-        ed.bgRemoval
+        ed.bgRemoval,
+        ed.layers,
+        ed.scrimOverlay,
+        overlayImageCacheRef.current
       );
       const result = await compressCanvasToTarget(
         exportCanvas,
@@ -761,7 +1204,10 @@ export default function App() {
           ed.crop,
           ed.outputWidth,
           ed.outputHeight,
-          ed.bgRemoval
+          ed.bgRemoval,
+          ed.layers,
+          ed.scrimOverlay,
+          overlayImageCacheRef.current
         );
         const result = await compressCanvasToTarget(
           exportCanvas,
@@ -823,13 +1269,13 @@ export default function App() {
 
   const mobileSheetTitle =
     mobileTab === 'presets'
-      ? 'Pick Size or Passport Preset'
-      : mobileTab === 'removebg'
-        ? 'Remove Background'
-        : mobileTab === 'crop'
-          ? 'Crop, Rotate & Flip'
+      ? 'Templates & Sizes'
+      : mobileTab === 'card'
+        ? 'Photocard Designer'
+        : mobileTab === 'removebg'
+          ? 'Remove Background'
           : mobileTab === 'adjust'
-            ? 'Filters & Light'
+            ? 'Pro Photo Edit'
             : mobileTab === 'save'
               ? 'Compress & Save'
               : '';
@@ -867,20 +1313,24 @@ export default function App() {
         onUploadClick={() => fileInputRef.current?.click()}
         onLoadSample={(idx) => void handleLoadSample(idx)}
         onExport={() => void handleExport()}
+        onOpenSeoTools={() => setSeoModalOpen(true)}
       />
 
       <main className="flex flex-1 min-h-0 overflow-hidden pb-[60px] lg:pb-0">
         {/* Desktop Left Sidebar (>= 1024px) */}
         <aside
-          aria-label="Preset Selector"
-          className="hidden lg:flex w-[304px] shrink-0 flex-col border-r border-slate-800/80 bg-slate-900 overflow-hidden"
+          aria-label="Preset Selector and Templates"
+          className="hidden lg:flex w-[312px] shrink-0 flex-col border-r border-slate-800/80 bg-slate-900 overflow-hidden"
         >
           <PresetSidebar
             activePresetId={editorState.activePresetId}
+            activeTemplateId={editorState.activeTemplateId}
             outputWidth={editorState.outputWidth}
             outputHeight={editorState.outputHeight}
+            initialTab="templates"
             onSelectPreset={handleSelectPreset}
             onApplyCustomSize={handleApplyCustomSize}
+            onSelectTemplate={handleSelectTemplate}
             onMakeWhiteBackground={handleMakeWhiteBackground}
           />
         </aside>
@@ -913,8 +1363,20 @@ export default function App() {
             outputHeight={editorState.outputHeight}
             activePreset={activePreset}
             bgRemoval={editorState.bgRemoval}
+            layers={editorState.layers}
+            selectedLayerId={selectedLayerId}
+            scrimOverlay={editorState.scrimOverlay}
+            overlayImageCache={overlayImageCacheRef.current}
+            overlayCacheVersion={overlayCacheVersion}
+            lowPcMode={lowPcMode}
             toolMode={toolMode}
             isComparing={isComparing}
+            onChangeToolMode={setToolMode}
+            onSelectLayer={setSelectedLayerId}
+            onBeginLayerDrag={() => beginContinuousEdit(false)}
+            onLayerLiveUpdate={handleLiveUpdateLayer}
+            onLayerCommit={endContinuousEdit}
+            onDropCardElement={handleDropCardElement}
             onCropLiveChange={(crop: CropRect) => {
               beginContinuousEdit(true);
               livePhotoUpdate((p) => ({ ...p.editorState, crop }), true);
@@ -992,33 +1454,49 @@ export default function App() {
             onBrowseClick={() => fileInputRef.current?.click()}
             onLoadSample={(idx) => void handleLoadSample(idx)}
             onLoadSampleBatch={() => void handleLoadSampleBatch()}
+            onStartBlankPhotocard={() => void handleCreateBlankPhotocard()}
           />
         </div>
 
         {/* Desktop Right Sidebar (>= 1024px) */}
         <aside
           aria-label="Editor Tools and Export"
-          className="hidden lg:flex w-[324px] shrink-0 flex-col border-l border-slate-800/80 bg-slate-900 overflow-hidden"
+          className="hidden lg:flex w-[332px] shrink-0 flex-col border-l border-slate-800/80 bg-slate-900 overflow-hidden"
         >
-          {/* 3 Simple Top Tabs */}
+          {/* 4 Concise Single-Line Tabs */}
           <div
             role="tablist"
             aria-label="Editing panels"
-            className="shrink-0 grid grid-cols-3 gap-1 border-b border-slate-800/80 bg-slate-950/60 p-2"
+            className="shrink-0 grid grid-cols-4 gap-1 border-b border-slate-800/80 bg-slate-950/60 p-2"
           >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={desktopTab === 'card'}
+              onClick={() => setDesktopTab('card')}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                desktopTab === 'card'
+                  ? 'bg-indigo-500 text-white'
+                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Card</span>
+            </button>
+
             <button
               type="button"
               role="tab"
               aria-selected={desktopTab === 'removebg'}
               onClick={() => setDesktopTab('removebg')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                 desktopTab === 'removebg'
                   ? 'bg-indigo-500 text-white'
                   : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
               }`}
             >
               <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Remove BG</span>
+              <span>BG</span>
             </button>
 
             <button
@@ -1026,14 +1504,14 @@ export default function App() {
               role="tab"
               aria-selected={desktopTab === 'adjust'}
               onClick={() => setDesktopTab('adjust')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                 desktopTab === 'adjust'
                   ? 'bg-indigo-500 text-white'
                   : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Adjust</span>
+              <span>Pro Edit</span>
             </button>
 
             <button
@@ -1041,18 +1519,17 @@ export default function App() {
               role="tab"
               aria-selected={desktopTab === 'save'}
               onClick={() => setDesktopTab('save')}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                 desktopTab === 'save'
                   ? 'bg-indigo-500 text-white'
                   : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
               }`}
             >
               <FileArchive className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Size &amp; Save</span>
+              <span>Save</span>
             </button>
           </div>
 
-          {/* Scope Cue Banner when Editing All Photos Live */}
           {photos.length > 1 && applyToAll && (
             <div className="shrink-0 bg-indigo-500/15 border-b border-indigo-500/30 px-3 py-1.5 flex items-center justify-between text-[11px] text-indigo-200">
               <span>Syncing changes to all {photos.length} photos</span>
@@ -1068,6 +1545,44 @@ export default function App() {
 
           {/* Active Tab Body */}
           <div className="flex-1 overflow-y-auto studio-scroll">
+            {desktopTab === 'card' && (
+              <CardStudioPanel
+                hasImage={Boolean(imageElement)}
+                photoCount={photos.length}
+                layers={editorState.layers}
+                selectedLayerId={selectedLayerId}
+                scrimOverlay={editorState.scrimOverlay}
+                onSelectLayer={(id) => {
+                  setSelectedLayerId(id);
+                  if (id) setToolMode('layers');
+                }}
+                onAddQuickElement={(payload) => handleAddQuickElement(payload)}
+                onAddOverlayImageFile={(f) => handleAddOverlayImageFile(f)}
+                onUpdateLayer={handleUpdateLayer}
+                onDeleteLayer={handleDeleteLayer}
+                onDuplicateLayer={handleDuplicateLayer}
+                onMoveLayerOrder={handleMoveLayerOrder}
+                onClearAllLayers={() => {
+                  commitPhotoUpdate((photo) => ({
+                    editorState: {
+                      ...photo.editorState,
+                      activeTemplateId: null,
+                      layers: [],
+                      scrimOverlay: { ...photo.editorState.scrimOverlay, type: 'none' },
+                    },
+                  }));
+                  setSelectedLayerId(null);
+                }}
+                onChangeScrim={(next: ScrimOverlay) => {
+                  commitPhotoUpdate((photo) => ({
+                    editorState: { ...photo.editorState, scrimOverlay: next },
+                  }));
+                  setToolMode('layers');
+                }}
+                onApplyCardToAll={() => handleApplyScopeToAll('card')}
+              />
+            )}
+
             {desktopTab === 'removebg' && (
               <RemoveBgPanel
                 hasImage={Boolean(imageElement)}
@@ -1136,6 +1651,9 @@ export default function App() {
                 underTargetLimit={underTargetLimit}
                 isExporting={isExporting}
                 isBatchExporting={isBatchExporting}
+                lowPcMode={lowPcMode}
+                onToggleLowPcMode={() => setLowPcMode((v) => !v)}
+                onAutoEnhance={handleAutoEnhance}
                 onAdjustmentLive={(key: keyof Adjustments, val: number) => {
                   beginContinuousEdit();
                   livePhotoUpdate((p) => ({
@@ -1253,7 +1771,6 @@ export default function App() {
             )}
           </div>
 
-          {/* Pinned Bottom Summary & Quick Save */}
           {desktopTab !== 'save' && (
             <div className="shrink-0 border-t border-slate-800/80 bg-slate-950/60 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
@@ -1315,8 +1832,10 @@ export default function App() {
         {mobileTab === 'presets' && (
           <PresetSidebar
             activePresetId={editorState.activePresetId}
+            activeTemplateId={editorState.activeTemplateId}
             outputWidth={editorState.outputWidth}
             outputHeight={editorState.outputHeight}
+            initialTab="templates"
             onSelectPreset={(p) => {
               handleSelectPreset(p);
               setMobileTab(null);
@@ -1325,8 +1844,59 @@ export default function App() {
               handleApplyCustomSize(w, h);
               setMobileTab(null);
             }}
+            onSelectTemplate={(tpl) => {
+              handleSelectTemplate(tpl);
+              setMobileTab(null);
+            }}
             onMakeWhiteBackground={() => {
               handleMakeWhiteBackground();
+              setMobileTab(null);
+            }}
+          />
+        )}
+
+        {mobileTab === 'card' && (
+          <CardStudioPanel
+            hasImage={Boolean(imageElement)}
+            photoCount={photos.length}
+            layers={editorState.layers}
+            selectedLayerId={selectedLayerId}
+            scrimOverlay={editorState.scrimOverlay}
+            onSelectLayer={(id) => {
+              setSelectedLayerId(id);
+              if (id) setToolMode('layers');
+            }}
+            onAddQuickElement={(payload) => {
+              handleAddQuickElement(payload);
+              setMobileTab(null);
+            }}
+            onAddOverlayImageFile={(f) => {
+              handleAddOverlayImageFile(f);
+              setMobileTab(null);
+            }}
+            onUpdateLayer={handleUpdateLayer}
+            onDeleteLayer={handleDeleteLayer}
+            onDuplicateLayer={handleDuplicateLayer}
+            onMoveLayerOrder={handleMoveLayerOrder}
+            onClearAllLayers={() => {
+              commitPhotoUpdate((photo) => ({
+                editorState: {
+                  ...photo.editorState,
+                  activeTemplateId: null,
+                  layers: [],
+                  scrimOverlay: { ...photo.editorState.scrimOverlay, type: 'none' },
+                },
+              }));
+              setSelectedLayerId(null);
+            }}
+            onChangeScrim={(next: ScrimOverlay) => {
+              commitPhotoUpdate((photo) => ({
+                editorState: { ...photo.editorState, scrimOverlay: next },
+              }));
+              setToolMode('layers');
+            }}
+            onApplyCardToAll={() => {
+              handleApplyScopeToAll('card');
               setMobileTab(null);
             }}
           />
@@ -1384,11 +1954,9 @@ export default function App() {
           />
         )}
 
-        {(mobileTab === 'crop' || mobileTab === 'adjust' || mobileTab === 'save') && (
+        {(mobileTab === 'adjust' || mobileTab === 'save') && (
           <AdjustmentsPanel
-            section={
-              mobileTab === 'crop' ? 'crop' : mobileTab === 'adjust' ? 'edit' : 'save'
-            }
+            section={mobileTab === 'adjust' ? 'edit' : 'save'}
             hasImage={Boolean(imageElement)}
             photoCount={photos.length}
             imageMeta={imageMeta}
@@ -1410,6 +1978,9 @@ export default function App() {
             underTargetLimit={underTargetLimit}
             isExporting={isExporting}
             isBatchExporting={isBatchExporting}
+            lowPcMode={lowPcMode}
+            onToggleLowPcMode={() => setLowPcMode((v) => !v)}
+            onAutoEnhance={handleAutoEnhance}
             onAdjustmentLive={(key: keyof Adjustments, val: number) => {
               beginContinuousEdit();
               livePhotoUpdate((p) => ({
@@ -1547,6 +2118,11 @@ export default function App() {
           {exportNotice}
         </div>
       )}
+
+      <SeoToolsModal
+        isOpen={seoModalOpen}
+        onClose={() => setSeoModalOpen(false)}
+      />
     </div>
   );
 }

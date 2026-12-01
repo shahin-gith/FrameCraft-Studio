@@ -1,13 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CopyCheck,
   Download,
   FlipHorizontal2,
   FlipVertical2,
+  Gauge,
   RotateCcw,
   RotateCw,
+  Sparkles,
   Wand2,
 } from 'lucide-react';
 import { QUICK_FILTERS } from '../data/presets';
@@ -46,6 +50,9 @@ interface AdjustmentsPanelProps {
   underTargetLimit: boolean;
   isExporting: boolean;
   isBatchExporting: boolean;
+  lowPcMode: boolean;
+  onToggleLowPcMode: () => void;
+  onAutoEnhance: () => void;
   onAdjustmentLive: (key: keyof Adjustments, value: number) => void;
   onAdjustmentCommit: () => void;
   onResetAdjustments: () => void;
@@ -68,7 +75,7 @@ interface AdjustmentsPanelProps {
   onExportAllZip?: () => void;
 }
 
-const SLIDER_ITEMS: {
+const BASIC_SLIDERS: {
   key: keyof Adjustments;
   label: string;
   min: number;
@@ -82,6 +89,23 @@ const SLIDER_ITEMS: {
   { key: 'exposure', label: 'Exposure', min: -100, max: 100, step: 1 },
   { key: 'sharpness', label: 'Sharpness', min: 0, max: 100, step: 1 },
   { key: 'blur', label: 'Blur', min: 0, max: 20, step: 0.5, unit: 'px' },
+];
+
+const PRO_SLIDERS: {
+  key: keyof Adjustments;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+}[] = [
+  { key: 'highlights', label: 'Highlights', min: -100, max: 100, step: 1 },
+  { key: 'shadows', label: 'Shadows', min: -100, max: 100, step: 1 },
+  { key: 'vibrance', label: 'Vibrance', min: -100, max: 100, step: 1 },
+  { key: 'temperature', label: 'Temperature (Warm/Cool)', min: -100, max: 100, step: 1 },
+  { key: 'tint', label: 'Tint (Green/Magenta)', min: -100, max: 100, step: 1 },
+  { key: 'vignette', label: 'Vignette', min: 0, max: 100, step: 1 },
+  { key: 'fade', label: 'Matte Fade', min: 0, max: 60, step: 1 },
+  { key: 'grain', label: 'Film Grain', min: 0, max: 40, step: 1 },
 ];
 
 export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
@@ -107,6 +131,9 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
   underTargetLimit,
   isExporting,
   isBatchExporting,
+  lowPcMode,
+  onToggleLowPcMode,
+  onAutoEnhance,
   onAdjustmentLive,
   onAdjustmentCommit,
   onResetAdjustments,
@@ -128,6 +155,8 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
   onApplyExportToAll,
   onExportAllZip,
 }) => {
+  const [showProSliders, setShowProSliders] = useState(true);
+
   const showTransform = section === 'crop' || section === 'edit';
   const showFilters = section === 'edit' || section === 'filters-only';
   const showAdjust = section === 'edit' || section === 'adjust-only';
@@ -142,6 +171,36 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
 
   return (
     <div className="flex flex-col divide-y divide-slate-800/80 text-slate-100">
+      {/* Quick Auto-Enhance + Low-PC Fast Mode Strip */}
+      {showAdjust && (
+        <div className="p-3.5 flex items-center justify-between gap-2 bg-slate-950/35">
+          <button
+            type="button"
+            disabled={!hasImage}
+            onClick={onAutoEnhance}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-40 transition-colors"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Auto Enhance</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleLowPcMode}
+            aria-pressed={lowPcMode}
+            title="Uses lighter preview resolution during slider drags for smooth editing on low-config PCs"
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium transition-colors whitespace-nowrap ${
+              lowPcMode
+                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                : 'border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{lowPcMode ? 'Fast PC' : 'HD View'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Transform & Crop Controls */}
       {showTransform && (
         <div className="p-4 space-y-3">
@@ -256,7 +315,7 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
       {showFilters && (
         <div className="p-4 space-y-2.5">
           <span className="block text-xs font-semibold text-slate-300">
-            Quick Filters
+            Creative Filters ({QUICK_FILTERS.length})
           </span>
           <div className="grid grid-cols-3 gap-1.5">
             {QUICK_FILTERS.map((f) => {
@@ -275,11 +334,11 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
                   }`}
                 >
                   <span
-                    className="h-5 w-full rounded-sm bg-gradient-to-br from-amber-400 via-indigo-500 to-cyan-500"
+                    className="h-4 w-full rounded-sm bg-gradient-to-br from-amber-400 via-indigo-500 to-cyan-500"
                     style={{ filter: f.cssPreview }}
                     aria-hidden="true"
                   />
-                  <span className="w-full text-center whitespace-nowrap">
+                  <span className="w-full text-center truncate">
                     {f.label}
                   </span>
                 </button>
@@ -289,7 +348,7 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
         </div>
       )}
 
-      {/* Fine Adjustments */}
+      {/* Light, Color & Advanced Pro Tone */}
       {showAdjust && (
         <div className="p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -320,7 +379,7 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            {SLIDER_ITEMS.map((item) => {
+            {BASIC_SLIDERS.map((item) => {
               const val = adjustments[item.key];
               return (
                 <div key={item.key} className="space-y-1">
@@ -354,6 +413,61 @@ export const AdjustmentsPanel: React.FC<AdjustmentsPanelProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* Collapsible Advanced Pro Tone & Effects */}
+          <div className="pt-2 border-t border-slate-800/80">
+            <button
+              type="button"
+              onClick={() => setShowProSliders((v) => !v)}
+              aria-expanded={showProSliders}
+              className="w-full flex items-center justify-between py-1 text-xs font-semibold text-indigo-300 hover:text-indigo-200"
+            >
+              <span>Advanced Pro Tone &amp; Effects</span>
+              {showProSliders ? (
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
+            {showProSliders && (
+              <div className="mt-2.5 space-y-2.5">
+                {PRO_SLIDERS.map((item) => {
+                  const val = adjustments[item.key];
+                  return (
+                    <div key={item.key} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <label
+                          htmlFor={`adj-pro-${item.key}-${section}`}
+                          className="text-slate-300"
+                        >
+                          {item.label}
+                        </label>
+                        <span className="font-mono tabular-nums text-slate-400">
+                          {val > 0 && item.min < 0 ? `+${val}` : val}
+                        </span>
+                      </div>
+                      <input
+                        id={`adj-pro-${item.key}-${section}`}
+                        type="range"
+                        min={item.min}
+                        max={item.max}
+                        step={item.step}
+                        disabled={!hasImage}
+                        value={val}
+                        onChange={(e) =>
+                          onAdjustmentLive(item.key, Number(e.target.value))
+                        }
+                        onPointerUp={onAdjustmentCommit}
+                        onKeyUp={onAdjustmentCommit}
+                        className="studio-slider w-full disabled:opacity-40"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

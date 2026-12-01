@@ -392,6 +392,12 @@ export const QUICK_FILTERS: QuickFilterOption[] = [
   { id: 'bw', label: 'B&W', cssPreview: 'grayscale(1) contrast(1.12)' },
   { id: 'high-contrast', label: 'High Contrast', cssPreview: 'contrast(1.42) saturate(1.08)' },
   { id: 'vintage', label: 'Vintage', cssPreview: 'sepia(0.45) contrast(0.92) brightness(1.04) saturate(0.85)' },
+  { id: 'cinematic', label: 'Cinematic', cssPreview: 'contrast(1.24) saturate(0.92) sepia(0.14) brightness(0.96)' },
+  { id: 'golden-hour', label: 'Golden Hour', cssPreview: 'sepia(0.32) saturate(1.38) brightness(1.08) contrast(1.04)' },
+  { id: 'teal-orange', label: 'Teal & Glow', cssPreview: 'contrast(1.22) saturate(1.28) hue-rotate(-8deg)' },
+  { id: 'crisp-studio', label: 'Crisp Studio', cssPreview: 'contrast(1.18) brightness(1.05) saturate(1.08)' },
+  { id: 'matte-fade', label: 'Matte Fade', cssPreview: 'contrast(0.86) brightness(1.06) saturate(0.9)' },
+  { id: 'noir', label: 'Noir Dark', cssPreview: 'grayscale(1) contrast(1.48) brightness(0.92)' },
 ];
 
 export const SAMPLE_IMAGES = [

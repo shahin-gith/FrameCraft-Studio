@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Download,
   Eye,
+  Globe,
   ImagePlus,
   Redo2,
   Sparkles,
@@ -28,6 +29,7 @@ interface TopBarProps {
   onUploadClick: () => void;
   onLoadSample: (sampleIndex?: number) => void;
   onExport: () => void;
+  onOpenSeoTools: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -47,6 +49,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onUploadClick,
   onLoadSample,
   onExport,
+  onOpenSeoTools,
 }) => {
   return (
     <>
@@ -123,6 +126,17 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>Redo</span>
           </button>
 
+          <button
+            type="button"
+            onClick={onOpenSeoTools}
+            aria-label="SEO & Google Search Console"
+            title="SEO Status & Connect Google Search Console"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-indigo-500"
+          >
+            <Globe className="h-3.5 w-3.5 text-indigo-400" aria-hidden="true" />
+            <span>Google SEO</span>
+          </button>
+
           {hasImage && imageMeta && (
             <>
               <div className="mx-1 h-4 w-px bg-slate-800" aria-hidden="true" />
@@ -191,37 +205,46 @@ export const TopBar: React.FC<TopBarProps> = ({
       </header>
 
       {/* Mobile Compact Header (< 1024px) — 52px tall */}
-      <header className="flex lg:hidden h-[52px] shrink-0 items-center justify-between gap-1.5 border-b border-slate-800/80 bg-slate-900 px-2">
+      <header className="flex lg:hidden h-[52px] shrink-0 items-center justify-between gap-1 border-b border-slate-800/80 bg-slate-900 px-2">
         <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             onClick={onUploadClick}
             aria-label="New Image"
-            className="inline-flex min-h-[44px] w-10 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 active:bg-slate-700 transition-colors"
+            className="inline-flex min-h-[44px] w-8 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 active:bg-slate-700 transition-colors"
           >
-            <ImagePlus className="h-5 w-5" aria-hidden="true" />
+            <ImagePlus className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
             aria-label="Undo"
-            className="inline-flex min-h-[44px] w-9 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            className="inline-flex min-h-[44px] w-8 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
           >
-            <Undo2 className="h-4.5 w-4.5" aria-hidden="true" />
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={onRedo}
             disabled={!canRedo}
             aria-label="Redo"
-            className="inline-flex min-h-[44px] w-9 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+            className="inline-flex min-h-[44px] w-8 items-center justify-center rounded-lg text-slate-200 hover:bg-slate-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
           >
-            <Redo2 className="h-4.5 w-4.5" aria-hidden="true" />
+            <Redo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSeoTools}
+            aria-label="Google SEO"
+            title="SEO & Google Search Console"
+            className="inline-flex min-h-[44px] w-8 items-center justify-center rounded-lg text-indigo-300 hover:bg-slate-800 transition-colors"
+          >
+            <Globe className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <span className="text-[13px] font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
+        <span className="text-[13px] font-semibold tracking-tight text-slate-100 whitespace-nowrap truncate min-w-0">
           FrameCraft
         </span>
 
@@ -232,14 +255,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onToggleCompare}
             aria-label="Toggle Before and After"
             aria-pressed={isComparing}
-            className={`inline-flex min-h-[40px] items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap ${
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap ${
               isComparing
                 ? 'border-indigo-400 bg-indigo-500/20 text-indigo-200'
                 : 'border-slate-700 bg-slate-800 text-slate-200'
             }`}
           >
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{isComparing ? 'Orig' : 'Compare'}</span>
+            <span className="hidden sm:inline">
+              {isComparing ? 'Orig' : 'Compare'}
+            </span>
           </button>
 
           <button
